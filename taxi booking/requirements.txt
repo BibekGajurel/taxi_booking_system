@@ -1,0 +1,135 @@
+Pillow>=9.1
+mysql-connector-python>=9.4,<10
+python-dotenv>=1.0,<2
+
+# NepalRide Taxi Booking System
+
+## Setup and run
+
+1. Install the dependencies from this folder:
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   ```
+
+2. In MySQL Workbench, open and execute `schema.sql` against your local MySQL
+   Server. Workbench is the client; the MySQL Server service must be running.
+3. In Workbench, create a local app user and grant it access to this database.
+   Replace the example password with your own:
+
+   ```sql
+   CREATE USER 'nepal_ride_app'@'127.0.0.1'
+       IDENTIFIED BY 'choose-a-strong-password';
+   GRANT ALL PRIVILEGES ON nepal_ride.*
+       TO 'nepal_ride_app'@'127.0.0.1';
+   ```
+
+4. Copy `.env.example` to `.env` and set `MYSQL_PASSWORD` to the password from
+   the SQL above. `.env` is ignored by Git and should not be shared.
+5. Migrate the existing SQLite accounts and bookings into the empty MySQL
+   tables:
+
+   ```powershell
+   .\.venv\Scripts\python.exe migrate_sqlite_to_mysql.py
+   ```
+
+   The migration stops if any target table already contains rows and never
+   modifies `nepal_ride.db`.
+6. Start the app:
+
+   ```powershell
+   .\.venv\Scripts\python.exe main.py
+   ```
+
+Keep `b0fe997e-cb9b-4e67-b55d-a56e7981cdef.png` beside the Python files for
+the image-backed login design. The app can also open without it.
+
+Create an administrator from the login screen by selecting **Administrator**
+and **SIGN UP**. The first administrator chooses their own username and
+password. This bootstrap action is disabled once an administrator exists.
+Drivers and passengers can register themselves. Administrators can add or
+delete driver accounts; deleting a driver leaves their bookings unassigned.
+Administrators can assign a driver to any active passenger booking.
+New passenger bookings appear in drivers' **New requests** tab within a few
+seconds. Drivers can accept or decline each request; accepting assigns it to
+that driver, while declining hides it only for that driver.
+
+## Modules and UML support
+
+- `main.py` starts the app and sends an authenticated account to the matching
+  role dashboard. Logging out returns to login.
+- `login.py` contains the role selector, login and registration UI, and
+  PBKDF2-HMAC password hashing and verification.
+- `profile_dialog.py` lets each role view and edit its username and available
+  personal details. `ui.py` provides shared dashboard styles and headers.
+- `database.py` connects to MySQL and handles account creation and account
+  lookups. `schema.sql` defines the Workbench schema; `users` holds credentials
+  and roles, while `customers` and `drivers` hold role-specific details.
+- `migrate_sqlite_to_mysql.py` copies the existing SQLite records into empty
+  MySQL tables without changing the source database.
+- `customer.py` lets passengers create, view, edit, and cancel their bookings.
+- `driver.py` polls for new passenger requests and shows assigned and upcoming
+  trips. Drivers can accept or individually decline open requests.
+- `admin.py` shows all bookings, manages driver accounts, and requests driver
+  assignments.
+- `booking.py` is shared booking logic called by the role dashboards. It
+  validates trip date/time and performs booking changes and assignments.
+
+For the **use case diagram**, model Passenger actions as register, log in, book,
+view, edit, and cancel a trip; Driver actions as log in, view assigned and
+upcoming trips, and accept or decline open bookings; and Administrator actions
+as log in, view all bookings, create driver accounts, and assign a driver.
+
+For the **booking activity diagram**, a passenger enters pickup, drop-off, date,
+and time; the system validates required fields and date/time format; valid
+details are inserted into MySQL; then the new booking appears in the
+passenger's booking list and becomes visible to drivers. The first driver to
+accept is assigned; a decline hides the request only from that driver. Invalid
+details display an error and return to entry.
+
+For the **class diagram**, represent `User` as the credentials/role record,
+with passenger and driver detail records linked by `user_id`. A `Booking`
+belongs to one passenger and optionally references one driver. The `main`
+module navigates to the role modules; those modules use `booking` for trip
+operations and `database` for persistence. The administrator dashboard also
+creates driver accounts through `database`.
+
+## Driver overlap rule
+
+The assignment has a booking date and start time but no trip duration. To
+make overlap checks well-defined, each booking reserves a one-hour slot from
+its start time. `booking.py` compares the requested interval
+`[start, start + 1 hour)` against the driver's active booking intervals.
+Intervals that only touch at an endpoint do not overlap. The check and update
+run in one MySQL transaction while locking the driver row, so simultaneous
+assignment requests cannot both pass the check for the same driver and time.
+Editing an already assigned booking runs the same check, excluding that
+booking itself. Cancelled bookings do not block assignments.
+
+Dates are stored as `YYYY-MM-DD` and times as 24-hour `HH:MM`. SQL values are
+passed as parameters.
+
+## Manual testing checklist
+
+- [ ] Register a passenger with name and email; log in.
+- [ ] Open Profile on each dashboard and save updated user details.
+- [ ] Create the first administrator, then log in as administrator.
+- [ ] Register a driver with name and phone number; log in.
+- [ ] Book a passenger trip and confirm it appears in the driver's New requests
+      tab within a few seconds.
+- [ ] Decline from one driver and confirm another driver can still accept it.
+- [ ] Accept from a driver and confirm it disappears from the open requests and
+      appears in that driver's assigned trips.
+- [ ] Delete a driver account as administrator and confirm their bookings
+      remain but become unassigned.
+- [ ] Book a trip with valid pickup, drop-off, date, and time.
+- [ ] Edit the trip and confirm the revised details appear.
+- [ ] Cancel the trip and confirm its status changes to Cancelled.
+- [ ] Assign a driver to an active booking; confirm the success message appears
+      only after the assignment is saved.
+- [ ] Log in as that driver and confirm assigned and upcoming trip views show
+      the trip.
+- [ ] Assign another booking to the same driver at an overlapping time and
+      confirm the assignment is rejected. A booking exactly one hour later
+      should be allowed.
+- [ ] Close and reopen the app; confirm accounts and bookings remain.
